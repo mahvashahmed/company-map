@@ -37,6 +37,8 @@
       --c-challenges-wash: #fce3e3;
       --c-jobs: #d1548b;
       --c-jobs-wash: #fbe4ee;
+      --c-alsofound: #b4531f;
+      --c-alsofound-wash: #fbe7da;
       --critical: #d03b3b;
     }
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -225,6 +227,14 @@
     .confidence-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; padding: 5px 12px; border-radius: 999px; font-family: 'Fredoka', sans-serif; }
     .confidence-verified { background: var(--good-wash); color: #0a5c0a; border: 2px solid var(--good); }
     .confidence-reported { background: var(--warning-wash); color: #7a5200; border: 2px solid var(--warning); }
+    .confidence-score { display: inline-flex; align-items: center; gap: 6px; }
+    .score-dots { display: inline-flex; gap: 3px; }
+    .score-dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--gridline); background: transparent; }
+    .score-dots.good .score-dot.filled { background: var(--good); border-color: var(--good); }
+    .score-dots.warning .score-dot.filled { background: var(--warning); border-color: var(--warning); }
+    .score-dots.critical .score-dot.filled { background: var(--critical); border-color: var(--critical); }
+    .score-label { font-size: 12px; font-weight: 800; color: var(--ink-2); font-family: 'Fredoka', sans-serif; }
+    .confidence-note { margin-top: 8px; font-size: 13px; color: var(--ink-muted); max-width: 640px; }
     .source-block { margin-top: 28px; padding-top: 18px; border-top: 2px dashed var(--gridline); }
     .source-link { font-size: 12px; color: var(--c-overview); text-decoration: none; display: block; margin-top: 6px; font-weight: 700; }
     .source-link:hover { text-decoration: underline; }
@@ -245,7 +255,8 @@
       { id: 'funding',    label: 'Funding',    icon: '💰', color: 'var(--c-funding)', text: '#ffffff' },
       { id: 'products',   label: 'Products',   icon: '🧩', color: 'var(--c-products)', text: '#ffffff' },
       { id: 'challenges', label: 'Challenges', icon: '⚡', color: 'var(--c-challenges)', text: 'var(--ink)' },
-      { id: 'jobs',       label: 'Job Insights', icon: '🎯', color: 'var(--c-jobs)', text: 'var(--ink)' }
+      { id: 'jobs',       label: 'Job Insights', icon: '🎯', color: 'var(--c-jobs)', text: 'var(--ink)' },
+      { id: 'alsofound',  label: 'Also Found', icon: '🔎', color: 'var(--c-alsofound)', text: '#ffffff' }
     ];
 
     const QUEST_INCLUDES = [
@@ -265,15 +276,36 @@
       return name.split(' ').map(n => n[0]).join('').substring(0, 2);
     }
 
+    function ConfidenceMeter({ score }) {
+      if (!score || score < 1 || score > 5) return null;
+      const tone = score >= 4 ? 'good' : score === 3 ? 'warning' : 'critical';
+      return (
+        <span className="confidence-score">
+          <span className={`score-dots ${tone}`}>
+            {[1, 2, 3, 4, 5].map(i => (
+              <span key={i} className={`score-dot ${i <= score ? 'filled' : ''}`} />
+            ))}
+          </span>
+          <span className="score-label">{score}/5</span>
+        </span>
+      );
+    }
+
     function SectionFooter({ section }) {
       if (!section) return null;
       const sources = section.sources || [];
       const verified = section.confidence === 'verified';
+      const score = section.confidenceScore;
+      const badge = verified
+        ? '✓ Cross-verified'
+        : (score && score <= 2 ? '⚠ Conflicting or unconfirmed' : '⚠ Single source — unconfirmed');
       return (
         <div className="source-block">
           <span className={`confidence-badge ${verified ? 'confidence-verified' : 'confidence-reported'}`}>
-            {verified ? '✓ Cross-verified' : '⚠ Single source — unconfirmed'}
+            {badge}
           </span>
+          <ConfidenceMeter score={score} />
+          {section.confidenceNote && <div className="confidence-note">{section.confidenceNote}</div>}
           {sources.length > 0 && (
             <div style={{ marginTop: '10px' }}>
               <span style={{ fontSize: '12px', color: 'var(--ink-muted)', fontWeight: 700 }}>
@@ -503,10 +535,36 @@
       );
     }
 
+    function AlsoFound({ data, meta }) {
+      const items = (data && data.items) || [];
+      if (!items.length) {
+        return <EmptySection meta={meta} note="Not available — no extra findings recorded for this company yet." />;
+      }
+      return (
+        <div>
+          <SectionHeading meta={meta}>Also Found</SectionHeading>
+          <p style={{ fontSize: '15px', color: 'var(--ink-muted)', marginBottom: '18px' }}>
+            Facts that turned up while researching, but do not belong in any of the other sections.
+          </p>
+          {items.map((item, i) => (
+            <div className="card-tile" key={i} style={{ marginBottom: '12px' }}>
+              <div className="founder-name">{item.fact}</div>
+              {item.context && <div className="founder-role">{item.context}</div>}
+            </div>
+          ))}
+          <SectionFooter section={data} />
+        </div>
+      );
+    }
+
     function ResearchApp({ companyData, onBack }) {
       const [activeTab, setActiveTab] = useState('overview');
       const [visited, setVisited] = useState(new Set(['overview']));
       const overview = companyData.overview || {};
+      // The 9th tab only appears for companies that actually have one.
+      const sections = companyData.alsoFound
+        ? SECTIONS
+        : SECTIONS.filter(s => s.id !== 'alsofound');
 
       const selectTab = (id) => {
         setActiveTab(id);
@@ -514,7 +572,7 @@
       };
 
       const renderContent = () => {
-        const meta = SECTIONS.find(s => s.id === activeTab);
+        const meta = sections.find(s => s.id === activeTab);
         switch (activeTab) {
           case 'overview': return <Overview data={overview} meta={meta} />;
           case 'businessmodel': return <BusinessModel data={companyData.businessModel} meta={meta} />;
@@ -524,13 +582,14 @@
           case 'products': return <Products data={companyData.products} meta={meta} />;
           case 'challenges': return <Challenges data={companyData.challenges} meta={meta} />;
           case 'jobs': return <JobInsights data={companyData.jobInsights} meta={meta} />;
+          case 'alsofound': return <AlsoFound data={companyData.alsoFound} meta={meta} />;
           default: return <Overview data={overview} meta={meta} />;
         }
       };
 
-      const activeMeta = SECTIONS.find(s => s.id === activeTab);
-      const progressPct = Math.round((visited.size / SECTIONS.length) * 100);
-      const fullyExplored = visited.size === SECTIONS.length;
+      const activeMeta = sections.find(s => s.id === activeTab);
+      const progressPct = Math.round((visited.size / sections.length) * 100);
+      const fullyExplored = visited.size === sections.length;
 
       return (
         <div className="container">
@@ -550,7 +609,7 @@
           </header>
 
           <div className="progress-wrap">
-            <div className="progress-label"><span>Quest progress</span><span>{visited.size}/{SECTIONS.length} explored</span></div>
+            <div className="progress-label"><span>Quest progress</span><span>{visited.size}/{sections.length} explored</span></div>
             <div className="progress-track"><div className="progress-fill" style={{ width: `${progressPct}%` }}></div></div>
           </div>
 
@@ -560,7 +619,7 @@
 
           <div className="quest-map">
             <div className="quest-path">
-              {SECTIONS.map((s, i) => (
+              {sections.map((s, i) => (
                 <div key={s.id} className={`quest-node-wrap ${i % 2 === 1 ? 'offset-down' : 'offset-up'}`}>
                   <button
                     className={`quest-node ${activeTab === s.id ? 'active' : ''}`}
