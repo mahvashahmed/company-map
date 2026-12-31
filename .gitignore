@@ -1,0 +1,11 @@
+.DS_Store
+node_modules/
+.claude/settings.local.json
+__pycache__/
+embarko.json
+
+# Company research stays on this Mac only
+data/*.json
+!data/manifest.json
+research/*/
+screenshots/
